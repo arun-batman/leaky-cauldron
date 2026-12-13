@@ -1,5 +1,7 @@
 # The Leaky Cauldron
 
+**Play it:** https://arun-batman.github.io/leaky-cauldron/
+
 A retro pixel-art time-management game: run a wizard pub, serve guests before their
 patience runs out, and keep your reputation above zero.
 
