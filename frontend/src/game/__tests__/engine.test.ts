@@ -3,9 +3,12 @@ import { CHARACTERS } from '../data/characters';
 import { LORE, linesFor } from '../data/lore';
 import { MENU, type ItemId } from '../data/menu';
 import {
-  TUNING, createGame, guestTalks, queueTarget, startNextDay, update, type GameState, type Guest,
+  TUNING, createGame, guestTalks, queueTarget, setLayout, startNextDay, update, type GameState, type Guest,
 } from '../engine';
-import { STATIONS, TABLES } from '../layout';
+import { LANDSCAPE, PORTRAIT, type Layout, type Rect } from '../layout';
+
+const TABLES = LANDSCAPE.tables;
+const STATIONS = LANDSCAPE.stations;
 
 /** Run the simulation in small steps, like the real frame loop. */
 function run(s: GameState, seconds: number, step = 1 / 30) {
@@ -142,7 +145,7 @@ describe('stations', () => {
   });
 
   it('has one station for every menu item', () => {
-    const stationIds = STATIONS.map((x) => x.id).sort();
+    const stationIds = STATIONS.map((x: { id: string }) => x.id).sort();
     const fromMenu = Object.values(MENU).map((m) => m.station).sort();
     expect(stationIds).toEqual(fromMenu);
   });
@@ -260,5 +263,61 @@ describe('guest chatter', () => {
   it('every character-specific line belongs to a real character', () => {
     const ids = new Set(CHARACTERS.map((c) => c.id));
     for (const l of LORE) if (l.by) expect(ids.has(l.by)).toBe(true);
+  });
+});
+
+describe('layouts', () => {
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const inside = (r: Rect, L: Layout) => r.x >= 0 && r.y >= 0 && r.x + r.w <= L.width && r.y + r.h <= L.height;
+
+  for (const L of [LANDSCAPE, PORTRAIT]) {
+    it(`${L.name}: every clickable area is on screen and none overlap`, () => {
+      const rects = [...L.stations.map((s) => s.hit), ...L.tables.map((t) => t.hit), L.bin.hit];
+      for (const r of rects) expect(inside(r, L)).toBe(true);
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) expect(overlaps(rects[i], rects[j])).toBe(false);
+      }
+    });
+
+    it(`${L.name}: has the same stations and table count`, () => {
+      expect(L.stations.map((s) => s.id)).toEqual(LANDSCAPE.stations.map((s) => s.id));
+      expect(L.tables).toHaveLength(LANDSCAPE.tables.length);
+    });
+
+    it(`${L.name}: a full day plays out with guests reaching their seats`, () => {
+      const s = createGame(5, L);
+      run(s, 20);
+      const seated = s.guests.filter((g) => g.status === 'waitingToOrder');
+      expect(seated.length).toBeGreaterThan(0);
+      for (const g of seated) expect(g.pos).toEqual(L.tables[g.table].seat);
+    });
+  }
+
+  it('rotating mid-game keeps guests, orders, hands and queue', () => {
+    const s = quietGame();
+    const g = seatGuest(s, 2, ['stew', 'butterbeer']);
+    g.status = 'waitingForFood';
+    g.patience = 12;
+    s.innkeeper.hands = ['stew'];
+    queueTarget(s, { kind: 'table', index: 2 });
+    setLayout(s, PORTRAIT);
+    expect(s.layout).toBe(PORTRAIT);
+    expect(g.pos).toEqual(PORTRAIT.tables[2].seat);
+    expect(g.order).toEqual(['stew', 'butterbeer']);
+    expect(g.patience).toBe(12);
+    expect(s.innkeeper.hands).toEqual(['stew']);
+    expect(s.innkeeper.pos).toEqual(PORTRAIT.tables[2].access);
+    run(s, 0.1);
+    expect(g.order).toEqual(['butterbeer']); // the queued delivery still happens
+  });
+
+  it('walking guests restart from the door after rotating', () => {
+    const s = createGame(9);
+    run(s, TUNING.firstGuestDelay + 0.5);
+    const walker = s.guests.find((g) => g.status === 'walkingIn')!;
+    setLayout(s, PORTRAIT);
+    expect(walker.pos).toEqual(PORTRAIT.door);
+    run(s, 8);
+    expect(walker.pos).toEqual(PORTRAIT.tables[walker.table].seat);
   });
 });

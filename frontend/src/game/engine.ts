@@ -3,7 +3,7 @@
 import { CHARACTERS, type Character } from './data/characters';
 import { linesFor } from './data/lore';
 import { MENU, itemsUnlockedOn, type ItemId, type StationId } from './data/menu';
-import { BIN, DOOR, INNKEEPER_START, STATIONS, TABLES, type Point } from './layout';
+import { LANDSCAPE, type Layout, type Point } from './layout';
 
 // ---- Tuning knobs -------------------------------------------------------------
 
@@ -85,6 +85,8 @@ export interface Chatter {
 }
 
 export interface GameState {
+  /** Which arrangement of the room is in use; can change mid-game on rotation. */
+  layout: Layout;
   phase: Phase;
   day: number;
   clock: number; // seconds into the current day
@@ -120,8 +122,8 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-function freshStations(): StationState[] {
-  return STATIONS.map((s) => {
+function freshStations(layout: Layout): StationState[] {
+  return layout.stations.map((s) => {
     const item = (Object.values(MENU).find((m) => m.station === s.id)!).id;
     return { id: s.id, item, status: 'idle', timer: 0 };
   });
@@ -129,8 +131,9 @@ function freshStations(): StationState[] {
 
 const emptyDay = (): DayStats => ({ served: 0, lost: 0, gold: 0, burnt: 0 });
 
-export function createGame(seed = Date.now()): GameState {
+export function createGame(seed = Date.now(), layout: Layout = LANDSCAPE): GameState {
   return {
+    layout,
     phase: 'open',
     day: 1,
     clock: 0,
@@ -139,9 +142,9 @@ export function createGame(seed = Date.now()): GameState {
     totalServed: 0,
     totalLost: 0,
     today: emptyDay(),
-    stations: freshStations(),
+    stations: freshStations(layout),
     guests: [],
-    innkeeper: { pos: { ...INNKEEPER_START }, hands: [], queue: [], facing: 1 },
+    innkeeper: { pos: { ...layout.innkeeperStart }, hands: [], queue: [], facing: 1 },
     floaters: [],
     log: [],
     chatter: null,
@@ -157,9 +160,9 @@ export function startNextDay(s: GameState): void {
   s.phase = 'open';
   s.clock = 0;
   s.today = emptyDay();
-  s.stations = freshStations();
+  s.stations = freshStations(s.layout);
   s.guests = [];
-  s.innkeeper = { pos: { ...INNKEEPER_START }, hands: [], queue: [], facing: 1 };
+  s.innkeeper = { pos: { ...s.layout.innkeeperStart }, hands: [], queue: [], facing: 1 };
   s.floaters = [];
   s.chatter = null;
   s.spawnTimer = TUNING.firstGuestDelay;
@@ -193,10 +196,30 @@ function stationState(s: GameState, id: StationId): StationState {
   return s.stations.find((st) => st.id === id)!;
 }
 
-function accessPoint(t: Target): Point {
-  if (t.kind === 'station') return STATIONS.find((st) => st.id === t.id)!.access;
-  if (t.kind === 'table') return TABLES[t.index].access;
-  return BIN.access;
+function accessPoint(layout: Layout, t: Target): Point {
+  if (t.kind === 'station') return layout.stations.find((st) => st.id === t.id)!.access;
+  if (t.kind === 'table') return layout.tables[t.index].access;
+  return layout.bin.access;
+}
+
+/**
+ * Switch to another arrangement of the room (for example when a phone is
+ * rotated). Everything the player cares about is kept: guests, orders,
+ * patience, stations, hands and queued actions. Only positions move:
+ * seated guests to their table's seat, walkers to the door, the innkeeper
+ * to where they were heading, or the starting spot.
+ */
+export function setLayout(s: GameState, layout: Layout): void {
+  if (s.layout === layout) return;
+  if (layout.tables.length !== s.layout.tables.length) throw new Error('Layouts must have the same tables');
+  s.layout = layout;
+  for (const g of s.guests) {
+    const seat = layout.tables[g.table].seat;
+    g.pos = g.status === 'walkingIn' || g.status === 'leaving' ? { ...layout.door } : { ...seat };
+  }
+  const k = s.innkeeper;
+  k.pos = { ...(k.queue.length > 0 ? accessPoint(layout, k.queue[0]) : layout.innkeeperStart) };
+  s.floaters = [];
 }
 
 /**
@@ -298,7 +321,7 @@ function pickOrder(s: GameState, c: Character): ItemId[] {
 
 function spawnGuest(s: GameState) {
   const taken = new Set(s.guests.map((g) => g.table));
-  const free = TABLES.map((_, i) => i).filter((i) => !taken.has(i));
+  const free = s.layout.tables.map((_, i) => i).filter((i) => !taken.has(i));
   if (free.length === 0) return;
   const present = new Set(s.guests.map((g) => g.character.id));
   const pool = CHARACTERS.filter((c) => !present.has(c.id));
@@ -311,7 +334,7 @@ function spawnGuest(s: GameState) {
     uid: s.nextUid++,
     character,
     table: tableIdx,
-    pos: { ...DOOR },
+    pos: { ...s.layout.door },
     status: 'walkingIn',
     order: [...order],
     fullOrder: order,
@@ -386,7 +409,7 @@ export function update(s: GameState, dt: number): void {
   // Innkeeper walks the queue.
   const k = s.innkeeper;
   if (k.queue.length > 0) {
-    const goal = accessPoint(k.queue[0]);
+    const goal = accessPoint(s.layout, k.queue[0]);
     if (goal.x !== k.pos.x) k.facing = goal.x > k.pos.x ? 1 : -1;
     if (moveToward(k.pos, goal, TUNING.walkSpeed * dt)) {
       act(s, k.queue.shift()!);
@@ -397,7 +420,7 @@ export function update(s: GameState, dt: number): void {
   for (const g of s.guests) {
     switch (g.status) {
       case 'walkingIn':
-        if (moveToward(g.pos, TABLES[g.table].seat, TUNING.guestSpeed * dt)) g.status = 'waitingToOrder';
+        if (moveToward(g.pos, s.layout.tables[g.table].seat, TUNING.guestSpeed * dt)) g.status = 'waitingToOrder';
         break;
       case 'waitingToOrder':
       case 'waitingForFood':
@@ -415,11 +438,12 @@ export function update(s: GameState, dt: number): void {
         }
         break;
       case 'leaving':
-        moveToward(g.pos, DOOR, TUNING.guestSpeed * 1.3 * dt);
+        moveToward(g.pos, s.layout.door, TUNING.guestSpeed * 1.3 * dt);
         break;
     }
   }
-  s.guests = s.guests.filter((g) => !(g.status === 'leaving' && g.pos.x === DOOR.x && g.pos.y === DOOR.y));
+  const door = s.layout.door;
+  s.guests = s.guests.filter((g) => !(g.status === 'leaving' && g.pos.x === door.x && g.pos.y === door.y));
 
   // Floating numbers.
   for (const f of s.floaters) {

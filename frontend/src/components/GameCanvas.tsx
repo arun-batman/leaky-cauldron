@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { guestTalks, queueTarget, update, type GameState, type Target } from '../game/engine';
-import { ART_SCALE, SCREEN_H, SCREEN_W } from '../game/layout';
+import { ART_SCALE } from '../game/layout';
 import { hitTest, render } from '../game/render';
 
 interface Props {
@@ -14,20 +14,20 @@ interface Props {
  * Largest canvas size that fits the parent element while keeping the scene's
  * aspect ratio, so the pub fills the window on any screen shape.
  */
-function useFitSize(ref: React.RefObject<HTMLCanvasElement | null>) {
-  const [size, setSize] = useState({ w: SCREEN_W * ART_SCALE, h: SCREEN_H * ART_SCALE });
+function useFitSize(ref: React.RefObject<HTMLCanvasElement | null>, sceneW: number, sceneH: number) {
+  const [size, setSize] = useState({ w: sceneW * ART_SCALE, h: sceneH * ART_SCALE });
   useEffect(() => {
     const parent = ref.current?.parentElement;
     if (!parent) return;
     const fit = () => {
-      const scale = Math.min(parent.clientWidth / SCREEN_W, parent.clientHeight / SCREEN_H);
-      setSize({ w: Math.floor(SCREEN_W * scale), h: Math.floor(SCREEN_H * scale) });
+      const scale = Math.min(parent.clientWidth / sceneW, parent.clientHeight / sceneH);
+      setSize({ w: Math.floor(sceneW * scale), h: Math.floor(sceneH * scale) });
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [ref, sceneW, sceneH]);
   return size;
 }
 
@@ -40,7 +40,8 @@ export default function GameCanvas({ game, paused, onTick }: Props) {
     pausedRef.current = paused;
     tickRef.current = onTick;
   }, [paused, onTick]);
-  const size = useFitSize(canvasRef);
+  const { width: sceneW, height: sceneH } = game.layout;
+  const size = useFitSize(canvasRef, sceneW, sceneH);
 
   useEffect(() => {
     const ctx = canvasRef.current!.getContext('2d')!;
@@ -67,30 +68,31 @@ export default function GameCanvas({ game, paused, onTick }: Props) {
     return () => cancelAnimationFrame(raf);
   }, [game]);
 
-  const toScene = (e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>) => {
+  const toScene = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * SCREEN_W, y: ((e.clientY - r.top) / r.height) * SCREEN_H };
+    return { x: ((e.clientX - r.left) / r.width) * game.layout.width, y: ((e.clientY - r.top) / r.height) * game.layout.height };
   };
 
   return (
     <canvas
       ref={canvasRef}
       className="scene"
-      width={SCREEN_W * ART_SCALE}
-      height={SCREEN_H * ART_SCALE}
+      width={sceneW * ART_SCALE}
+      height={sceneH * ART_SCALE}
       style={{ width: size.w, height: size.h }}
-      onMouseMove={(e) => {
+      onPointerMove={(e) => {
+        if (e.pointerType !== 'mouse') return; // no hover highlight on touch screens
         const p = toScene(e);
-        hoverRef.current = hitTest(p.x, p.y);
+        hoverRef.current = hitTest(game.layout, p.x, p.y);
         e.currentTarget.style.cursor = hoverRef.current ? 'pointer' : 'default';
       }}
-      onMouseLeave={() => (hoverRef.current = null)}
+      onPointerLeave={() => (hoverRef.current = null)}
       onPointerDown={(e) => {
         if (pausedRef.current) return;
         const p = toScene(e);
-        const t = hitTest(p.x, p.y);
+        const t = hitTest(game.layout, p.x, p.y);
         if (!t) return;
-        // Clicking a guest's table both sends the innkeeper over and gets them chatting.
+        // Tapping a guest's table both sends the innkeeper over and gets them chatting.
         if (t.kind === 'table') guestTalks(game, t.index);
         queueTarget(game, t);
       }}

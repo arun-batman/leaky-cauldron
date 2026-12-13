@@ -31,6 +31,9 @@ export default function Hud({ game, paused, onPause }: { game: GameState; paused
       </div>
       <div className="hud-block gold">{game.gold}g</div>
       <MenuBoard game={game} />
+      <div className="hud-chatter">
+        <ChatterPanel game={game} />
+      </div>
       <button className="small" onClick={onPause}>{paused ? 'Resume' : 'Pause'}</button>
     </div>
   );

@@ -4,7 +4,9 @@ import GameCanvas from './components/GameCanvas';
 import Hud, { ChatterPanel, Log } from './components/Hud';
 import Leaderboard from './components/Leaderboard';
 import { MENU, itemsUnlockedOn } from './game/data/menu';
-import { createGame, startNextDay, type GameState } from './game/engine';
+import { createGame, setLayout, startNextDay, type GameState } from './game/engine';
+import { LANDSCAPE, PORTRAIT } from './game/layout';
+import { PORTRAIT_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 
 type Screen = 'title' | 'playing';
 
@@ -15,9 +17,14 @@ export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
   const [, forceRender] = useReducer((n: number) => n + 1, 0);
   const [paused, setPaused] = useState(false);
+  // Upright screens get the tall arrangement of the pub; rotating mid-game keeps everything.
+  const layout = useMediaQuery(PORTRAIT_QUERY) ? PORTRAIT : LANDSCAPE;
+  useEffect(() => {
+    if (game) setLayout(game, layout);
+  }, [game, layout]);
 
   const newGame = () => {
-    setGame(createGame());
+    setGame(createGame(Date.now(), layout));
     setPaused(false);
     setScreen('playing');
   };

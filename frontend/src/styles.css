@@ -14,6 +14,8 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 body { background: radial-gradient(circle at 50% 0%, #3a2016, var(--bg) 70%); }
 #root { display: flex; justify-content: center; }
 button {
@@ -27,16 +29,21 @@ button.small { font-size: 9px; padding: 6px 10px; }
 button.ghost { background: transparent; box-shadow: none; border-color: var(--edge); }
 input { font: inherit; font-size: 11px; padding: 9px; background: #120a08; color: var(--text); border: 3px solid var(--edge); }
 
-.app { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+.app {
+  display: flex; flex-direction: column; width: 100%; height: 100dvh; overflow: hidden; user-select: none; -webkit-user-select: none;
+  /* Keep clear of notches and the home indicator. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 /* The stage takes every pixel the HUD leaves; the canvas sizes itself to fit it. */
 .stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.scene { display: block; image-rendering: pixelated; touch-action: manipulation; }
+.scene { display: block; image-rendering: pixelated; touch-action: none; }
 .overlay-bottom {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(92%, 980px);
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
 }
 
 .hud { display: flex; gap: 18px; align-items: center; justify-content: center; font-size: 11px; background: var(--panel); border-bottom: 3px solid var(--edge); padding: 6px 14px; flex-wrap: wrap; }
+.hud-chatter { display: none; }
 .hud .label { color: var(--muted); font-size: 9px; margin-right: 4px; }
 .hud .rep { display: flex; align-items: center; gap: 6px; }
 .meter { width: 120px; height: 10px; background: #120a08; border: 2px solid #000; }
@@ -51,9 +58,10 @@ input { font: inherit; font-size: 11px; padding: 9px; background: #120a08; color
 
 .modal {
   position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); background: var(--panel);
-  border: 4px solid var(--edge); padding: 18px 22px; text-align: center; min-width: 320px; font-size: 10px; line-height: 1.8;
+  border: 4px solid var(--edge); padding: 18px 22px; text-align: center; min-width: min(320px, 90vw); font-size: 10px; line-height: 1.8;
 }
-.modal.wide { min-width: 460px; }
+.modal.wide { min-width: min(460px, 94vw); }
+.modal { max-width: 94vw; max-height: 92%; overflow-y: auto; }
 .modal h2 { font-size: 14px; color: var(--gold); margin-top: 0; }
 .modal .new { color: var(--good); }
 .save-row { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
@@ -72,8 +80,42 @@ input { font: inherit; font-size: 11px; padding: 9px; background: #120a08; color
 .chatter { font-size: 10px; line-height: 1.7; background: rgba(44, 26, 18, 0.92); border: 3px solid var(--edge); padding: 8px 12px; }
 .chatter b { color: var(--gold); }
 
-@media (max-width: 700px) {
+/* ---- Phones held sideways (iPhone 6.1" to 6.9" landscape): HUD becomes a side column ---- */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app { flex-direction: row; }
+  .hud {
+    flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: center; gap: 10px;
+    width: 128px; flex: none; border-bottom: none; border-right: 3px solid var(--edge); padding: 8px; font-size: 9px;
+  }
+  .hud .rep { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .meter { width: 100%; }
+  .menu-board { flex-direction: column; gap: 4px; font-size: 8px; }
+  .overlay-bottom { bottom: 6px; }
+  /* Chatter moves into the side column so it never covers the tables. */
+  .overlay-bottom .chatter { display: none; }
+  .hud-chatter { display: block; }
+  .chatter { font-size: 8px; padding: 6px; line-height: 1.6; }
+  .log { font-size: 8px; }
+  .modal { font-size: 9px; padding: 12px 14px; line-height: 1.6; }
+  .modal h2 { font-size: 12px; margin-bottom: 6px; }
+  .leaderboard { font-size: 8px; }
+  .leaderboard th, .leaderboard td { padding: 2px 6px; }
+}
+
+/* ---- Screens held upright: the tall pub sits at the top, chatter floats over its floor ---- */
+@media (orientation: portrait) {
+  .stage { align-items: flex-start; }
+  .menu-board { display: none; }
+}
+@media (orientation: portrait) and (min-width: 601px) {
+  .chatter { font-size: 12px; }
+  .log { font-size: 11px; }
+}
+
+@media (max-width: 600px) {
+  .title-screen { padding: 20px 12px; }
+  .title-screen h1 { font-size: 20px; }
+  .how { padding: 4px 12px 8px; font-size: 9px; }
   .hud { gap: 10px; font-size: 9px; }
   .meter { width: 70px; }
-  .menu-board { display: none; }
 }

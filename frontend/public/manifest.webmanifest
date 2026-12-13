@@ -1,0 +1,12 @@
+{
+  "name": "The Leaky Cauldron",
+  "short_name": "Leaky Cauldron",
+  "description": "Retro pixel-art wizard pub time-management game",
+  "start_url": ".",
+  "scope": ".",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#1a0f0c",
+  "theme_color": "#1a0f0c",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

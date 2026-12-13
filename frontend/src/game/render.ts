@@ -1,13 +1,10 @@
-// Draws the pub. Positions are in scene units (360x200); the context is scaled
+// Draws the pub for the game's current layout. Positions are in scene units; the context is scaled
 // by ART_SCALE, so half units (P) are single art pixels used for fine detail.
 
 import { INNKEEPER_LOOK } from './data/characters';
 import { MENU } from './data/menu';
 import { isUnlocked, type GameState, type Guest, type StationState, type Target } from './engine';
-import {
-  ART_SCALE, BIN, COUNTER_BOTTOM, COUNTER_LEFT, COUNTER_RIGHT, COUNTER_TOP, DOOR, SCREEN_H, SCREEN_W, STATIONS,
-  TABLES, WALL_BOTTOM, type Rect,
-} from './layout';
+import { ART_SCALE, COUNTER_BOTTOM, COUNTER_TOP, WALL_BOTTOM, type Layout, type Rect } from './layout';
 import { drawPixelText, drawSprite, itemSprite, personSprite, shade, spriteSize } from './sprites';
 
 /** One art pixel, in scene units. */
@@ -78,12 +75,12 @@ function outlineRect(ctx: CanvasRenderingContext2D, r: Rect, color: string) {
 
 // ---- Room ---------------------------------------------------------------------
 
-function drawWall(ctx: CanvasRenderingContext2D) {
-  rect(ctx, 0, 0, SCREEN_W, WALL_BOTTOM, C.mortar);
+function drawWall(ctx: CanvasRenderingContext2D, L: Layout) {
+  rect(ctx, 0, 0, L.width, WALL_BOTTOM, C.mortar);
   for (let row = 0; row < 9; row++) {
     const y = 5 + row * 6;
     const offset = row % 2 ? 6 : 0;
-    for (let x = -offset; x < SCREEN_W; x += 12) {
+    for (let x = -offset; x < L.width; x += 12) {
       const tone = shade(C.brick, (hash(x, row) - 0.5) * 0.35);
       rect(ctx, x + P, y + P, 12 - 2 * P, 6 - 2 * P, tone);
       rect(ctx, x + P, y + P, 12 - 2 * P, P, shade(tone, 0.18));
@@ -93,19 +90,19 @@ function drawWall(ctx: CanvasRenderingContext2D) {
   }
   // Wood panelling along the bottom of the wall, behind the counter and bin
   const panel = '#5a3a20';
-  rect(ctx, 0, WALL_BOTTOM, SCREEN_W, COUNTER_BOTTOM - WALL_BOTTOM, panel);
-  rect(ctx, 0, WALL_BOTTOM, SCREEN_W, 1, C.beamLight);
-  rect(ctx, 0, WALL_BOTTOM + 1, SCREEN_W, P, shade(panel, -0.4));
-  for (let x = 2; x < SCREEN_W; x += 14) {
+  rect(ctx, 0, WALL_BOTTOM, L.width, COUNTER_BOTTOM - WALL_BOTTOM, panel);
+  rect(ctx, 0, WALL_BOTTOM, L.width, 1, C.beamLight);
+  rect(ctx, 0, WALL_BOTTOM + 1, L.width, P, shade(panel, -0.4));
+  for (let x = 2; x < L.width; x += 14) {
     rect(ctx, x, WALL_BOTTOM + 3, 11, COUNTER_BOTTOM - WALL_BOTTOM - 5, shade(panel, -0.12));
     rect(ctx, x, WALL_BOTTOM + 3, 11, P, shade(panel, -0.35));
     rect(ctx, x, COUNTER_BOTTOM - 2.5, 11, P, shade(panel, 0.2));
   }
   // Ceiling beam and posts
-  rect(ctx, 0, 0, SCREEN_W, 5, C.beam);
-  rect(ctx, 0, 4, SCREEN_W, P, C.beamLight);
-  rect(ctx, 0, 5, SCREEN_W, P, 'rgba(0,0,0,0.4)');
-  for (const x of [0, 150, SCREEN_W - 6]) {
+  rect(ctx, 0, 0, L.width, 5, C.beam);
+  rect(ctx, 0, 4, L.width, P, C.beamLight);
+  rect(ctx, 0, 5, L.width, P, 'rgba(0,0,0,0.4)');
+  for (const x of L.posts) {
     rect(ctx, x, 0, 6, WALL_BOTTOM, C.beam);
     rect(ctx, x + P, 0, P, WALL_BOTTOM, C.beamLight);
     rect(ctx, x + 6 - P, 0, P, WALL_BOTTOM, shade(C.beam, -0.4));
@@ -132,12 +129,14 @@ function drawWindow(ctx: CanvasRenderingContext2D, wx: number, t: number) {
   rect(ctx, wx - 3, 31, 26, 2, C.beamLight);
 }
 
-function drawShelf(ctx: CanvasRenderingContext2D) {
-  rect(ctx, 8, 34, 62, 2, C.beamLight);
-  rect(ctx, 8, 36, 62, P, shade(C.beam, -0.4));
+function drawShelf(ctx: CanvasRenderingContext2D, L: Layout) {
+  const sx = L.shelf.x;
+  const sw = L.shelf.bottles * 6 + 2;
+  rect(ctx, sx, 34, sw, 2, C.beamLight);
+  rect(ctx, sx, 36, sw, P, shade(C.beam, -0.4));
   const bottles = ['#3a8a4a', '#8a2a4a', '#2a5a9a', '#c0a030', '#6a3a8a'];
-  for (let i = 0; i < 10; i++) {
-    const bx = 11 + i * 6;
+  for (let i = 0; i < L.shelf.bottles; i++) {
+    const bx = sx + 3 + i * 6;
     const col = bottles[i % bottles.length];
     const tall = i % 3 === 0 ? 2 : 0;
     rect(ctx, bx, 26 - tall, 4, 8 + tall, C.outline);
@@ -158,12 +157,12 @@ function drawCandle(ctx: CanvasRenderingContext2D, cx: number, t: number) {
   rect(ctx, cx + 1.5, 17.5, 1, P, '#fff8e0');
 }
 
-function drawFloor(ctx: CanvasRenderingContext2D) {
-  rect(ctx, 0, COUNTER_BOTTOM, SCREEN_W, SCREEN_H - COUNTER_BOTTOM, C.floor);
+function drawFloor(ctx: CanvasRenderingContext2D, L: Layout) {
+  rect(ctx, 0, COUNTER_BOTTOM, L.width, L.height - COUNTER_BOTTOM, C.floor);
   let row = 0;
-  for (let y = COUNTER_BOTTOM; y < SCREEN_H; y += 8, row++) {
+  for (let y = COUNTER_BOTTOM; y < L.height; y += 8, row++) {
     const off = (row % 3) * 22;
-    for (let x = off - 66; x < SCREEN_W; x += 66) {
+    for (let x = off - 66; x < L.width; x += 66) {
       const tone = shade(C.floor, (hash(x, row) - 0.5) * 0.22);
       rect(ctx, x, y, 66, 8, tone);
       rect(ctx, x, y + P, 66, P, shade(tone, 0.12));
@@ -177,14 +176,14 @@ function drawFloor(ctx: CanvasRenderingContext2D) {
       rect(ctx, x + 2, y + 2, P, P, '#2a1a10');
       rect(ctx, x + 2, y + 6, P, P, '#2a1a10');
     }
-    rect(ctx, 0, y, SCREEN_W, P, C.floorLine);
+    rect(ctx, 0, y, L.width, P, C.floorLine);
   }
   // Shadow the counter throws on the floor
-  rect(ctx, COUNTER_LEFT, COUNTER_BOTTOM, COUNTER_RIGHT - COUNTER_LEFT, 2, 'rgba(0,0,0,0.25)');
+  rect(ctx, L.counterLeft, COUNTER_BOTTOM, L.counterRight - L.counterLeft, 2, 'rgba(0,0,0,0.25)');
 }
 
-function drawDoor(ctx: CanvasRenderingContext2D) {
-  const y0 = DOOR.y - 32;
+function drawDoor(ctx: CanvasRenderingContext2D, L: Layout) {
+  const y0 = L.door.y - 32;
   rect(ctx, 0, y0 - 2, 12, 48, C.beam);
   rect(ctx, 0, y0, 9, 44, '#4a2a14');
   for (let i = 0; i < 3; i++) rect(ctx, 0, y0 + 2 + i * 14, 9, P, shade('#4a2a14', -0.35));
@@ -192,24 +191,24 @@ function drawDoor(ctx: CanvasRenderingContext2D) {
   rect(ctx, 6, y0 + 22, 2, 2, C.fire2);
   rect(ctx, 6, y0 + 22, P, P, '#fff8c0');
   // Doormat
-  rect(ctx, 10, DOOR.y - 2, 14, 8, '#6a2a2a');
-  rect(ctx, 10, DOOR.y - 2, 14, P, '#8a4a3a');
+  rect(ctx, 10, L.door.y - 2, 14, 8, '#6a2a2a');
+  rect(ctx, 10, L.door.y - 2, 14, P, '#8a4a3a');
 }
 
-function drawCounter(ctx: CanvasRenderingContext2D) {
-  const w = COUNTER_RIGHT - COUNTER_LEFT;
-  rect(ctx, COUNTER_LEFT, COUNTER_TOP - P, w, P, C.outline);
-  rect(ctx, COUNTER_LEFT, COUNTER_TOP, w, 4, C.counterTop);
-  rect(ctx, COUNTER_LEFT, COUNTER_TOP, w, P, shade(C.counterTop, 0.3));
-  rect(ctx, COUNTER_LEFT, COUNTER_TOP + 3.5, w, P, shade(C.counterTop, -0.3));
-  rect(ctx, COUNTER_LEFT, COUNTER_TOP + 4, w, COUNTER_BOTTOM - COUNTER_TOP - 4, C.counter);
-  for (let x = COUNTER_LEFT + 6; x < COUNTER_RIGHT - 4; x += 24) {
+function drawCounter(ctx: CanvasRenderingContext2D, L: Layout) {
+  const w = L.counterRight - L.counterLeft;
+  rect(ctx, L.counterLeft, COUNTER_TOP - P, w, P, C.outline);
+  rect(ctx, L.counterLeft, COUNTER_TOP, w, 4, C.counterTop);
+  rect(ctx, L.counterLeft, COUNTER_TOP, w, P, shade(C.counterTop, 0.3));
+  rect(ctx, L.counterLeft, COUNTER_TOP + 3.5, w, P, shade(C.counterTop, -0.3));
+  rect(ctx, L.counterLeft, COUNTER_TOP + 4, w, COUNTER_BOTTOM - COUNTER_TOP - 4, C.counter);
+  for (let x = L.counterLeft + 6; x < L.counterRight - 4; x += 24) {
     rect(ctx, x, COUNTER_TOP + 6, 18, 10, shade(C.counter, -0.12));
     rect(ctx, x, COUNTER_TOP + 6, 18, P, shade(C.counter, -0.35));
     rect(ctx, x, COUNTER_TOP + 15.5, 18, P, shade(C.counter, 0.2));
   }
-  rect(ctx, COUNTER_LEFT, COUNTER_BOTTOM - 2, w, 2, C.counterShade);
-  rect(ctx, COUNTER_LEFT, COUNTER_BOTTOM - P, w, P, C.outline);
+  rect(ctx, L.counterLeft, COUNTER_BOTTOM - 2, w, 2, C.counterShade);
+  rect(ctx, L.counterLeft, COUNTER_BOTTOM - P, w, P, C.outline);
 }
 
 // ---- Stations -----------------------------------------------------------------
@@ -339,8 +338,8 @@ function drawStationBody(ctx: CanvasRenderingContext2D, st: StationState, x: num
   }
 }
 
-function drawStation(ctx: CanvasRenderingContext2D, s: GameState, st: StationState, t: number) {
-  const x = STATIONS.find((p) => p.id === st.id)!.x;
+function drawStation(ctx: CanvasRenderingContext2D, L: Layout, s: GameState, st: StationState, t: number) {
+  const x = L.stations.find((p) => p.id === st.id)!.x;
   drawStationBody(ctx, st, x, t);
 
   if (!isUnlocked(s, st.item)) {
@@ -371,8 +370,8 @@ function drawStation(ctx: CanvasRenderingContext2D, s: GameState, st: StationSta
   }
 }
 
-function drawBin(ctx: CanvasRenderingContext2D) {
-  const { x, y } = BIN;
+function drawBin(ctx: CanvasRenderingContext2D, L: Layout) {
+  const { x, y } = L.bin;
   shadow(ctx, x, y + 6, 9, 2);
   bevel(ctx, x - 8, y - 10, 16, 16, '#5a5a62');
   rect(ctx, x - 9, y - 11, 18, 2.5, '#7a7a84');
@@ -455,9 +454,9 @@ function drawGuest(ctx: CanvasRenderingContext2D, g: Guest, t: number, talking: 
   }
 }
 
-function drawEatingFood(ctx: CanvasRenderingContext2D, g: Guest) {
+function drawEatingFood(ctx: CanvasRenderingContext2D, L: Layout, g: Guest) {
   if (g.status !== 'eating') return;
-  const tbl = TABLES[g.table];
+  const tbl = L.tables[g.table];
   g.fullOrder.slice(0, 3).forEach((id, i) => drawSprite(ctx, itemSprite(id), tbl.x - 11 + i * 7, tbl.y - 9));
 }
 
@@ -484,43 +483,43 @@ function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, co
   ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-function drawLighting(ctx: CanvasRenderingContext2D, s: GameState, t: number) {
+function drawLighting(ctx: CanvasRenderingContext2D, L: Layout, s: GameState, t: number) {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const flicker = 0.02 * Math.sin(t * 11);
-  for (const cx of CANDLES) glow(ctx, cx + 2, 16, 34, 'rgba(255,170,60,A)', 0.16 + flicker);
-  for (const tb of TABLES) glow(ctx, tb.x + 7, tb.y - 6, 16, 'rgba(255,170,60,A)', 0.1 + flicker);
+  for (const cx of L.candles) glow(ctx, cx + 2, 16, 34, 'rgba(255,170,60,A)', 0.16 + flicker);
+  for (const tb of L.tables) glow(ctx, tb.x + 7, tb.y - 6, 16, 'rgba(255,170,60,A)', 0.1 + flicker);
   const oven = s.stations.find((x) => x.id === 'oven');
-  const ovenX = STATIONS.find((x) => x.id === 'oven')!.x;
+  const ovenX = L.stations.find((x) => x.id === 'oven')!.x;
   if (oven?.status === 'cooking') glow(ctx, ovenX, 54, 48, 'rgba(255,120,30,A)', 0.22 + flicker);
   const pot = s.stations.find((x) => x.id === 'cauldron');
-  const potX = STATIONS.find((x) => x.id === 'cauldron')!.x;
+  const potX = L.stations.find((x) => x.id === 'cauldron')!.x;
   if (pot?.status === 'cooking') glow(ctx, potX, 52, 30, 'rgba(255,120,30,A)', 0.16 + flicker);
-  for (const wx of WINDOWS) glow(ctx, wx + 10, 22, 30, 'rgba(80,110,200,A)', 0.07);
+  for (const wx of L.windows) glow(ctx, wx + 10, 22, 30, 'rgba(80,110,200,A)', 0.07);
   ctx.restore();
 
   // Vignette: darker corners pull the eye to the middle of the room
-  const v = ctx.createRadialGradient(SCREEN_W / 2, SCREEN_H / 2, SCREEN_H * 0.45, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W * 0.62);
+  const inner = Math.min(L.width, L.height) * 0.45;
+  const outer = Math.hypot(L.width, L.height) * 0.55;
+  const v = ctx.createRadialGradient(L.width / 2, L.height / 2, inner, L.width / 2, L.height / 2, outer);
   v.addColorStop(0, 'rgba(0,0,0,0)');
   v.addColorStop(1, 'rgba(8,2,0,0.45)');
   ctx.fillStyle = v;
-  ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  ctx.fillRect(0, 0, L.width, L.height);
 }
 
-const CANDLES = [138, 222];
-const WINDOWS = [82, 296];
 
 // ---- Overlays ------------------------------------------------------------------
 
-export function targetRect(t: Target): Rect {
-  if (t.kind === 'station') return STATIONS.find((s) => s.id === t.id)!.hit;
-  if (t.kind === 'table') return TABLES[t.index].hit;
-  return BIN.hit;
+export function targetRect(L: Layout, t: Target): Rect {
+  if (t.kind === 'station') return L.stations.find((s) => s.id === t.id)!.hit;
+  if (t.kind === 'table') return L.tables[t.index].hit;
+  return L.bin.hit;
 }
 
-function drawQueueMarkers(ctx: CanvasRenderingContext2D, s: GameState) {
+function drawQueueMarkers(ctx: CanvasRenderingContext2D, L: Layout, s: GameState) {
   s.innkeeper.queue.forEach((q, i) => {
-    const r = targetRect(q);
+    const r = targetRect(L, q);
     const x = r.x + r.w - 5;
     const y = r.y + 2;
     bevel(ctx, x - 3, y - 1, 7, 7, C.highlight);
@@ -529,56 +528,59 @@ function drawQueueMarkers(ctx: CanvasRenderingContext2D, s: GameState) {
 }
 
 export function render(ctx: CanvasRenderingContext2D, s: GameState, t: number, hover: Target | null) {
+  const L = s.layout;
   ctx.setTransform(ART_SCALE, 0, 0, ART_SCALE, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  drawWall(ctx);
-  for (const wx of WINDOWS) drawWindow(ctx, wx, t);
-  drawShelf(ctx);
-  for (const cx of CANDLES) drawCandle(ctx, cx, t);
-  drawFloor(ctx);
-  drawDoor(ctx);
+  drawWall(ctx, L);
+  for (const wx of L.windows) drawWindow(ctx, wx, t);
+  drawShelf(ctx, L);
+  for (const cx of L.candles) drawCandle(ctx, cx, t);
+  drawFloor(ctx, L);
+  drawDoor(ctx, L);
   for (const st of s.stations) {
-    if (st.id === 'oven') drawStation(ctx, s, st, t); // the hearth sits behind the counter
+    if (st.id === 'oven') drawStation(ctx, L, s, st, t); // the hearth sits behind the counter
   }
-  drawCounter(ctx);
+  drawCounter(ctx, L);
   for (const st of s.stations) {
-    if (st.id !== 'oven') drawStation(ctx, s, st, t);
+    if (st.id !== 'oven') drawStation(ctx, L, s, st, t);
   }
-  drawBin(ctx);
+  drawBin(ctx, L);
 
   // Painter's order for everything standing on the floor.
   type Drawable = { y: number; draw: () => void };
   const items: Drawable[] = [];
-  TABLES.forEach((tb) => items.push({ y: tb.y, draw: () => drawTable(ctx, tb.x, tb.y) }));
+  L.tables.forEach((tb) => items.push({ y: tb.y, draw: () => drawTable(ctx, tb.x, tb.y) }));
   for (const g of s.guests) {
     items.push({ y: g.pos.y - 0.5, draw: () => drawGuest(ctx, g, t, s.chatter?.guestUid === g.uid) });
-    items.push({ y: TABLES[g.table].y + 0.1, draw: () => drawEatingFood(ctx, g) });
+    items.push({ y: L.tables[g.table].y + 0.1, draw: () => drawEatingFood(ctx, L, g) });
   }
   items.push({ y: s.innkeeper.pos.y, draw: () => drawInnkeeper(ctx, s, t) });
   items.sort((a, b) => a.y - b.y).forEach((d) => d.draw());
 
-  drawLighting(ctx, s, t);
+  drawLighting(ctx, L, s, t);
 
-  if (hover) outlineRect(ctx, targetRect(hover), C.highlight);
-  drawQueueMarkers(ctx, s);
+  if (hover) outlineRect(ctx, targetRect(L, hover), C.highlight);
+  drawQueueMarkers(ctx, L, s);
   for (const f of s.floaters) drawPixelText(ctx, f.text, f.x, f.y, f.color);
 
   if (s.phase === 'lastOrders') {
     ctx.fillStyle = 'rgba(10,10,40,0.18)';
-    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    ctx.fillRect(0, 0, L.width, L.height);
   }
 }
 
-const ALL_TARGETS: Target[] = [
-  ...STATIONS.map((s) => ({ kind: 'station', id: s.id }) as Target),
-  ...TABLES.map((_, index) => ({ kind: 'table', index }) as Target),
-  { kind: 'bin' },
-];
+function allTargets(L: Layout): Target[] {
+  return [
+    ...L.stations.map((s) => ({ kind: 'station', id: s.id }) as Target),
+    ...L.tables.map((_, index) => ({ kind: 'table', index }) as Target),
+    { kind: 'bin' },
+  ];
+}
 
 /** Which clickable thing is under a point in scene coordinates. */
-export function hitTest(x: number, y: number): Target | null {
-  return ALL_TARGETS.find((t) => {
-    const r = targetRect(t);
+export function hitTest(L: Layout, x: number, y: number): Target | null {
+  return allTargets(L).find((t) => {
+    const r = targetRect(L, t);
     return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
   }) ?? null;
 }
