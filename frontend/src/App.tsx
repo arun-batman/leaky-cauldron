@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { scoreStore } from './scores';
 import GameCanvas from './components/GameCanvas';
-import Hud, { ChatterPanel, Log, MenuBoard } from './components/Hud';
+import Hud, { ChatterPanel, Log } from './components/Hud';
 import Leaderboard from './components/Leaderboard';
 import { MENU, itemsUnlockedOn } from './game/data/menu';
 import { createGame, startNextDay, type GameState } from './game/engine';
@@ -39,6 +39,10 @@ export default function App() {
       <Hud game={game} paused={paused} onPause={togglePause} />
       <div className="stage">
         <GameCanvas game={game} paused={paused} onTick={forceRender} />
+        <div className="overlay-bottom">
+          <ChatterPanel game={game} />
+          <Log game={game} />
+        </div>
         {paused && game.phase !== 'dayEnd' && game.phase !== 'shutDown' && (
           <div className="modal"><h2>Paused</h2><button onClick={togglePause}>Resume</button></div>
         )}
@@ -47,9 +51,6 @@ export default function App() {
         )}
         {game.phase === 'shutDown' && <ShutDown game={game} onAgain={newGame} onTitle={() => setScreen('title')} />}
       </div>
-      <ChatterPanel game={game} />
-      <MenuBoard game={game} />
-      <Log game={game} />
     </div>
   );
 }

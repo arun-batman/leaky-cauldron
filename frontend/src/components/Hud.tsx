@@ -30,6 +30,7 @@ export default function Hud({ game, paused, onPause }: { game: GameState; paused
         <span>{Math.round(rep)}</span>
       </div>
       <div className="hud-block gold">{game.gold}g</div>
+      <MenuBoard game={game} />
       <button className="small" onClick={onPause}>{paused ? 'Resume' : 'Pause'}</button>
     </div>
   );
@@ -59,15 +60,10 @@ export function Log({ game }: { game: GameState }) {
 
 export function ChatterPanel({ game }: { game: GameState }) {
   const c = game.chatter;
+  if (!c) return null;
   return (
-    <div className={`chatter ${c ? 'on' : ''}`}>
-      {c ? (
-        <>
-          <b>{c.name}:</b> {c.text}
-        </>
-      ) : (
-        <span className="muted">Click a guest to hear what they have to say.</span>
-      )}
+    <div className="chatter">
+      <b>{c.name}:</b> {c.text}
     </div>
   );
 }

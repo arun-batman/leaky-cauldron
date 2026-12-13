@@ -1,10 +1,17 @@
-// Where things sit in the pub. The scene is drawn at 320x200 and scaled up with
-// nearest-neighbour filtering for the chunky retro look.
+// Where things sit in the pub. Game logic uses a 360x200 scene (close to 16:9).
+// The renderer draws it at ART_SCALE times that size, so sprites and details
+// have twice the pixel detail of the logic grid, then the canvas is stretched
+// to fill the window with nearest-neighbour filtering.
 
 import type { StationId } from './data/menu';
 
-export const SCREEN_W = 320;
+export const SCREEN_W = 360;
 export const SCREEN_H = 200;
+/** Art pixels per scene unit. */
+export const ART_SCALE = 2;
+
+export const COUNTER_LEFT = 20;
+export const COUNTER_RIGHT = 312;
 
 export const WALL_BOTTOM = 56;
 export const COUNTER_TOP = 58;
@@ -27,13 +34,13 @@ const station = (id: StationId, x: number): StationSpot => ({
 });
 
 export const STATIONS: StationSpot[] = [
-  station('tap', 52),
-  station('jug', 104),
-  station('cauldron', 164),
-  station('oven', 228),
+  station('tap', 58),
+  station('jug', 118),
+  station('cauldron', 188),
+  station('oven', 262),
 ];
 
-export const BIN = { x: 292, y: 84, hit: { x: 280, y: 74, w: 26, h: 26 }, access: { x: 280, y: 92 } };
+export const BIN = { x: 334, y: 84, hit: { x: 321, y: 72, w: 28, h: 28 }, access: { x: 322, y: 92 } };
 
 export interface TableSpot {
   x: number;
@@ -53,15 +60,15 @@ const table = (x: number, y: number): TableSpot => ({
 });
 
 export const TABLES: TableSpot[] = [
-  table(84, 122),
-  table(168, 122),
-  table(252, 122),
-  table(126, 172),
-  table(210, 172),
+  table(92, 122),
+  table(190, 122),
+  table(288, 122),
+  table(141, 172),
+  table(239, 172),
 ];
 
 export const DOOR: Point = { x: 8, y: 160 };
-export const INNKEEPER_START: Point = { x: 160, y: 92 };
+export const INNKEEPER_START: Point = { x: 180, y: 92 };
 
 export function inRect(p: Point, r: Rect): boolean {
   return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;

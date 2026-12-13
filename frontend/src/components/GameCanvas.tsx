@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { guestTalks, queueTarget, update, type GameState, type Target } from '../game/engine';
-import { SCREEN_H, SCREEN_W } from '../game/layout';
+import { ART_SCALE, SCREEN_H, SCREEN_W } from '../game/layout';
 import { hitTest, render } from '../game/render';
 
 interface Props {
@@ -10,15 +10,25 @@ interface Props {
   onTick: () => void;
 }
 
-function useIntegerScale(): number {
-  const calc = () => Math.max(1, Math.min(Math.floor((window.innerWidth - 32) / SCREEN_W), Math.floor((window.innerHeight - 190) / SCREEN_H)));
-  const [scale, setScale] = useState(calc);
+/**
+ * Largest canvas size that fits the parent element while keeping the scene's
+ * aspect ratio, so the pub fills the window on any screen shape.
+ */
+function useFitSize(ref: React.RefObject<HTMLCanvasElement | null>) {
+  const [size, setSize] = useState({ w: SCREEN_W * ART_SCALE, h: SCREEN_H * ART_SCALE });
   useEffect(() => {
-    const onResize = () => setScale(calc());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return scale;
+    const parent = ref.current?.parentElement;
+    if (!parent) return;
+    const fit = () => {
+      const scale = Math.min(parent.clientWidth / SCREEN_W, parent.clientHeight / SCREEN_H);
+      setSize({ w: Math.floor(SCREEN_W * scale), h: Math.floor(SCREEN_H * scale) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
 }
 
 export default function GameCanvas({ game, paused, onTick }: Props) {
@@ -30,7 +40,7 @@ export default function GameCanvas({ game, paused, onTick }: Props) {
     pausedRef.current = paused;
     tickRef.current = onTick;
   }, [paused, onTick]);
-  const scale = useIntegerScale();
+  const size = useFitSize(canvasRef);
 
   useEffect(() => {
     const ctx = canvasRef.current!.getContext('2d')!;
@@ -66,9 +76,9 @@ export default function GameCanvas({ game, paused, onTick }: Props) {
     <canvas
       ref={canvasRef}
       className="scene"
-      width={SCREEN_W}
-      height={SCREEN_H}
-      style={{ width: SCREEN_W * scale, height: SCREEN_H * scale }}
+      width={SCREEN_W * ART_SCALE}
+      height={SCREEN_H * ART_SCALE}
+      style={{ width: size.w, height: size.h }}
       onMouseMove={(e) => {
         const p = toScene(e);
         hoverRef.current = hitTest(p.x, p.y);

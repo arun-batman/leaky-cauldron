@@ -3,25 +3,107 @@
 
 import type { Look } from './data/characters';
 import type { ItemId } from './data/menu';
+import { ART_SCALE } from './layout';
 
 type Palette = Record<string, string>;
 
-function bake(rows: string[], palette: Palette): HTMLCanvasElement {
+const CLEAR = '.';
+/** Palette keys that are never shaded (outlines and eyes keep their exact colour). */
+const UNSHADED = new Set(['k', 'e', 'g']);
+
+/**
+ * Scale2x (EPX) pixel-art upscaler on a palette grid: doubles the size and
+ * rounds off diagonal steps, so sprites keep a hand-drawn look at twice the detail.
+ */
+export function scale2x(rows: string[]): string[] {
   const h = rows.length;
   const w = Math.max(...rows.map((r) => r.length));
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
-  rows.forEach((row, y) => {
-    [...row].forEach((ch, x) => {
+  const at = (x: number, y: number) => (y < 0 || y >= h || x < 0 || x >= w ? CLEAR : (rows[y][x] ?? CLEAR));
+  const out: string[][] = Array.from({ length: h * 2 }, () => new Array<string>(w * 2).fill(CLEAR));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = at(x, y);
+      const a = at(x, y - 1);
+      const b = at(x + 1, y);
+      const c = at(x - 1, y);
+      const d = at(x, y + 1);
+      out[y * 2][x * 2] = c === a && c !== d && a !== b ? a : p;
+      out[y * 2][x * 2 + 1] = a === b && a !== c && b !== d ? b : p;
+      out[y * 2 + 1][x * 2] = d === c && d !== b && c !== a ? c : p;
+      out[y * 2 + 1][x * 2 + 1] = b === d && b !== a && d !== c ? d : p;
+    }
+  }
+  return out.map((r) => r.join(''));
+}
+
+/** Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. */
+export function shade(hex: string, amt: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt))));
+  const r = ch((n >> 16) & 255);
+  const g = ch((n >> 8) & 255);
+  const b = ch(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+/**
+ * Colour each grid cell, adding a light rim where the top meets the outline
+ * and a shadow on the lower-right edge, as if lit from the top left.
+ */
+export function shadeGrid(rows: string[], palette: Palette): (string | null)[][] {
+  const h = rows.length;
+  const w = Math.max(...rows.map((r) => r.length));
+  const edge = (x: number, y: number) => {
+    const ch = y < 0 || y >= h || x < 0 || x >= w ? CLEAR : (rows[y][x] ?? CLEAR);
+    return ch === CLEAR || ch === 'k';
+  };
+  return rows.map((row, y) =>
+    Array.from({ length: w }, (_, x) => {
+      const ch = row[x] ?? CLEAR;
       const col = palette[ch];
-      if (ch === '.' || !col) return;
+      if (ch === CLEAR || !col) return null;
+      if (UNSHADED.has(ch)) return col;
+      if (edge(x, y - 1) || edge(x - 1, y)) return shade(col, 0.22);
+      if (edge(x, y + 1) || edge(x + 1, y)) return shade(col, -0.25);
+      return col;
+    }),
+  );
+}
+
+/** Upscale, shade and paint a grid into a canvas at twice its size. */
+function bake(rows: string[], palette: Palette): HTMLCanvasElement {
+  const grid = shadeGrid(scale2x(rows), palette);
+  const c = document.createElement('canvas');
+  c.height = grid.length;
+  c.width = grid[0]?.length ?? 0;
+  const ctx = c.getContext('2d')!;
+  grid.forEach((row, y) =>
+    row.forEach((col, x) => {
+      if (!col) return;
       ctx.fillStyle = col;
       ctx.fillRect(x, y, 1, 1);
-    });
-  });
+    }),
+  );
   return c;
+}
+
+/** Sprites are baked at ART_SCALE; this draws one at its size in scene units. */
+export function drawSprite(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, flip = false) {
+  const w = img.width / ART_SCALE;
+  const h = img.height / ART_SCALE;
+  if (!flip) {
+    ctx.drawImage(img, x, y, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x + w, y);
+  ctx.scale(-1, 1);
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.restore();
+}
+
+export function spriteSize(img: HTMLCanvasElement): { w: number; h: number } {
+  return { w: img.width / ART_SCALE, h: img.height / ART_SCALE };
 }
 
 /** Stamp `layer` over `base`; '.' in the layer keeps what is underneath. */
