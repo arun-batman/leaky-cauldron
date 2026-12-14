@@ -4,28 +4,33 @@ import { CHARACTERS, type Character } from './data/characters';
 import { linesFor } from './data/lore';
 import { MENU, itemsUnlockedOn, type ItemId, type StationId } from './data/menu';
 import { LANDSCAPE, type Layout, type Point } from './layout';
+import { tutorialStep } from './tutorial';
 
 // ---- Tuning knobs -------------------------------------------------------------
 
+// Pacing is deliberately gentle early on: day 1 is a warm-up with at most two
+// guests at once and plenty of patience; each day adds a little pressure.
 export const TUNING = {
-  dayLength: 120, // seconds the doors are open each day
+  dayLength: 150, // seconds the doors are open each day
   startReputation: 60,
   maxReputation: 100,
   walkSpeed: 110, // innkeeper, px per second
-  guestSpeed: 60,
+  guestSpeed: 45,
   handsCapacity: 2,
   queueCapacity: 5,
   chatterDuration: 6, // seconds a guest's story stays on screen
   loreMemory: 12, // how many recent lines are kept out of rotation
   eatTime: 3,
   orderTakenPatienceBonus: 0.25, // fraction of max patience restored when you take the order
-  reputationLost: 12,
-  reputationServed: 2,
+  reputationLost: 10,
+  reputationServed: 3,
   reputationQuickBonus: 2, // when served with more than half patience left
   firstGuestDelay: 1.5,
-  spawnInterval: (day: number) => Math.max(3.5, 9 - (day - 1) * 1.1),
-  basePatience: (day: number) => Math.max(22, 40 - (day - 1) * 3),
-  maxOrderSize: (day: number) => (day <= 1 ? 1 : day <= 3 ? 2 : 3),
+  spawnInterval: (day: number) => Math.max(5, 15 - (day - 1) * 1.5),
+  basePatience: (day: number) => Math.max(30, 65 - (day - 1) * 5),
+  maxOrderSize: (day: number) => (day <= 2 ? 1 : day <= 4 ? 2 : 3),
+  /** Most guests seated at once: 2 on day 1, then one more each day up to every table. */
+  maxGuests: (day: number) => Math.min(5, day + 1),
 };
 
 // ---- State --------------------------------------------------------------------
@@ -101,6 +106,11 @@ export interface GameState {
   floaters: Floater[];
   log: string[];
   chatter: Chatter | null;
+  /**
+   * True during the guided first serve: one guest, no clock, no lost patience.
+   * Cleared once that guest has paid or the player skips.
+   */
+  tutorial: boolean;
   /** Recently told lines, so guests do not repeat themselves. */
   recentLore: string[];
   spawnTimer: number;
@@ -131,8 +141,13 @@ function freshStations(layout: Layout): StationState[] {
 
 const emptyDay = (): DayStats => ({ served: 0, lost: 0, gold: 0, burnt: 0 });
 
-export function createGame(seed = Date.now(), layout: Layout = LANDSCAPE): GameState {
-  return {
+export interface GameOptions {
+  /** Start with the guided first serve. */
+  tutorial?: boolean;
+}
+
+export function createGame(seed = Date.now(), layout: Layout = LANDSCAPE, options: GameOptions = {}): GameState {
+  const s: GameState = {
     layout,
     phase: 'open',
     day: 1,
@@ -148,11 +163,25 @@ export function createGame(seed = Date.now(), layout: Layout = LANDSCAPE): GameS
     floaters: [],
     log: [],
     chatter: null,
+    tutorial: false,
     recentLore: [],
     spawnTimer: TUNING.firstGuestDelay,
     nextUid: 1,
     rng: mulberry32(seed),
   };
+  if (options.tutorial) {
+    s.tutorial = true;
+    spawnGuest(s, ['butterbeer'], 0); // a top-row table, clear of the coach banner
+  }
+  return s;
+}
+
+/** End the guided first serve and open the doors properly. */
+export function endTutorial(s: GameState): void {
+  if (!s.tutorial) return;
+  s.tutorial = false;
+  s.clock = 0;
+  s.spawnTimer = TUNING.firstGuestDelay;
 }
 
 export function startNextDay(s: GameState): void {
@@ -319,7 +348,8 @@ function pickOrder(s: GameState, c: Character): ItemId[] {
   return order;
 }
 
-function spawnGuest(s: GameState) {
+function spawnGuest(s: GameState, fixedOrder?: ItemId[], fixedTable?: number) {
+  if (s.guests.filter((g) => g.status !== 'leaving').length >= TUNING.maxGuests(s.day)) return;
   const taken = new Set(s.guests.map((g) => g.table));
   const free = s.layout.tables.map((_, i) => i).filter((i) => !taken.has(i));
   if (free.length === 0) return;
@@ -327,8 +357,8 @@ function spawnGuest(s: GameState) {
   const pool = CHARACTERS.filter((c) => !present.has(c.id));
   if (pool.length === 0) return;
   const character = pool[Math.floor(s.rng() * pool.length)];
-  const tableIdx = free[Math.floor(s.rng() * free.length)];
-  const order = pickOrder(s, character);
+  const tableIdx = fixedTable ?? free[Math.floor(s.rng() * free.length)];
+  const order = fixedOrder ?? pickOrder(s, character);
   const maxPatience = TUNING.basePatience(s.day) * character.patience * (1 + 0.25 * (order.length - 1));
   s.guests.push({
     uid: s.nextUid++,
@@ -371,10 +401,11 @@ function guestStormsOut(s: GameState, g: Guest) {
 export function update(s: GameState, dt: number): void {
   if (s.phase === 'dayEnd' || s.phase === 'shutDown') return;
 
-  s.clock += dt;
+  // During the tutorial time stands still: no clock, no arrivals, no lost patience.
+  if (!s.tutorial) s.clock += dt;
 
   // Day timing and arrivals.
-  if (s.phase === 'open') {
+  if (s.phase === 'open' && !s.tutorial) {
     if (s.clock >= TUNING.dayLength) {
       s.phase = 'lastOrders';
       say(s, 'Last orders! The door is closed for the night.');
@@ -424,6 +455,7 @@ export function update(s: GameState, dt: number): void {
         break;
       case 'waitingToOrder':
       case 'waitingForFood':
+        if (s.tutorial) break;
         g.patience -= dt;
         if (g.patience <= 0) {
           g.patience = 0;
@@ -457,6 +489,8 @@ export function update(s: GameState, dt: number): void {
     const speaker = s.guests.find((g) => g.uid === s.chatter!.guestUid);
     if (s.chatter.age > TUNING.chatterDuration || !speaker) s.chatter = null;
   }
+
+  if (s.tutorial && tutorialStep(s) === null) endTutorial(s);
 
   // Win / lose.
   if (s.reputation <= 0) {

@@ -4,7 +4,8 @@ import GameCanvas from './components/GameCanvas';
 import Hud, { ChatterPanel, Log } from './components/Hud';
 import Leaderboard from './components/Leaderboard';
 import { MENU, itemsUnlockedOn } from './game/data/menu';
-import { createGame, setLayout, startNextDay, type GameState } from './game/engine';
+import { createGame, endTutorial, setLayout, startNextDay, type GameState } from './game/engine';
+import { tutorialHint } from './game/tutorial';
 import { LANDSCAPE, PORTRAIT } from './game/layout';
 import { PORTRAIT_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 
@@ -22,9 +23,13 @@ export default function App() {
   useEffect(() => {
     if (game) setLayout(game, layout);
   }, [game, layout]);
+  // Once the doors open for real, the tutorial has been seen.
+  useEffect(() => {
+    if (game && !game.tutorial && game.clock > 0) markTutorialDone();
+  });
 
-  const newGame = () => {
-    setGame(createGame(Date.now(), layout));
+  const newGame = (tutorial = !tutorialDone()) => {
+    setGame(createGame(Date.now(), layout, { tutorial }));
     setPaused(false);
     setScreen('playing');
   };
@@ -39,13 +44,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [screen, togglePause]);
 
-  if (screen === 'title' || !game) return <TitleScreen onStart={newGame} />;
+  if (screen === 'title' || !game) return <TitleScreen onStart={() => newGame()} onTutorial={() => newGame(true)} />;
 
   return (
     <div className="app">
       <Hud game={game} paused={paused} onPause={togglePause} />
       <div className="stage">
         <GameCanvas game={game} paused={paused} onTick={forceRender} />
+        <Coach game={game} onSkip={() => { endTutorial(game); markTutorialDone(); forceRender(); }} />
         <div className="overlay-bottom">
           <ChatterPanel game={game} />
           <Log game={game} />
@@ -56,18 +62,37 @@ export default function App() {
         {game.phase === 'dayEnd' && (
           <DayEnd game={game} onNext={() => { startNextDay(game); forceRender(); }} />
         )}
-        {game.phase === 'shutDown' && <ShutDown game={game} onAgain={newGame} onTitle={() => setScreen('title')} />}
+        {game.phase === 'shutDown' && <ShutDown game={game} onAgain={() => newGame(false)} onTitle={() => setScreen('title')} />}
       </div>
     </div>
   );
 }
 
-function TitleScreen({ onStart }: { onStart: () => void }) {
+const TUTORIAL_KEY = 'lc-tutorial-done';
+const tutorialDone = () => localStorage.getItem(TUTORIAL_KEY) === '1';
+const markTutorialDone = () => localStorage.setItem(TUTORIAL_KEY, '1');
+
+/** Banner with the current tutorial step; the canvas draws the matching arrow. */
+function Coach({ game, onSkip }: { game: GameState; onSkip: () => void }) {
+  const hint = tutorialHint(game);
+  if (!hint) return null;
+  return (
+    <div className="coach" role="status">
+      <p>{hint.text}</p>
+      <button className="small ghost" onClick={onSkip}>Skip tutorial</button>
+    </div>
+  );
+}
+
+function TitleScreen({ onStart, onTutorial }: { onStart: () => void; onTutorial: () => void }) {
   return (
     <div className="title-screen">
       <h1>The Leaky Cauldron</h1>
       <p className="tagline">Keep the wizards fed, keep the doors open.</p>
-      <button className="big" onClick={onStart}>Open the pub</button>
+      <div className="title-buttons">
+        <button className="big" onClick={onStart}>Open the pub</button>
+        {tutorialDone() && <button className="ghost" onClick={onTutorial}>Play the tutorial</button>}
+      </div>
       <div className="how">
         <h3>How to play</h3>
         <ol>

@@ -3,6 +3,7 @@
 
 import { INNKEEPER_LOOK } from './data/characters';
 import { MENU } from './data/menu';
+import { tutorialHint } from './tutorial';
 import { isUnlocked, type GameState, type Guest, type StationState, type Target } from './engine';
 import { ART_SCALE, COUNTER_BOTTOM, COUNTER_TOP, WALL_BOTTOM, type Layout, type Rect } from './layout';
 import { drawPixelText, drawSprite, itemSprite, personSprite, shade, spriteSize } from './sprites';
@@ -65,6 +66,30 @@ function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number,
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/** A soft pulsing outline that says "tap me". */
+function pulse(ctx: CanvasRenderingContext2D, r: Rect, t: number, color: string) {
+  ctx.save();
+  ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 6);
+  outlineRect(ctx, r, color);
+  ctx.restore();
+}
+
+/** Bouncing arrow pointing down at the top of a rectangle. */
+function drawArrow(ctx: CanvasRenderingContext2D, r: Rect, t: number) {
+  const cx = r.x + r.w / 2;
+  const tip = Math.max(10, r.y) - Math.abs(Math.sin(t * 5)) * 4;
+  const rows = [[-6, 6], [-5, 5], [-4, 4], [-3, 3], [-2, 2], [-1, 1]];
+  // Shaft
+  rect(ctx, cx - 2.5, tip - 14, 5, 8, C.outline);
+  rect(ctx, cx - 2, tip - 14, 4, 8, C.highlight);
+  // Head
+  rows.forEach(([a, b], i) => {
+    rect(ctx, cx + a - 0.5, tip - 7 + i, b - a + 1, 1, C.outline);
+    rect(ctx, cx + a, tip - 7 + i, b - a, 1, i === rows.length - 1 ? C.outline : C.highlight);
+  });
+  pulse(ctx, r, t, C.highlight);
 }
 
 function outlineRect(ctx: CanvasRenderingContext2D, r: Rect, color: string) {
@@ -349,8 +374,9 @@ function drawStation(ctx: CanvasRenderingContext2D, L: Layout, s: GameState, st:
     return;
   }
 
-  // Label icon on the counter front
-  drawSprite(ctx, itemSprite(st.item), x - 4, COUNTER_TOP + 7);
+  // Icon and name on the counter front, so every station says what it makes
+  drawSprite(ctx, itemSprite(st.item), x - 4, COUNTER_TOP + 3);
+  drawPixelText(ctx, MENU[st.item].label, x, COUNTER_TOP + 12, '#f2ead8');
 
   if (st.status === 'cooking') {
     const p = st.timer / MENU[st.item].prepTime;
@@ -358,6 +384,7 @@ function drawStation(ctx: CanvasRenderingContext2D, L: Layout, s: GameState, st:
     rect(ctx, x - 10, 13, 20 * p, 2, C.barGood);
     rect(ctx, x - 10, 13, 20 * p, P, shade(C.barGood, 0.4));
   } else if (st.status === 'ready') {
+    pulse(ctx, L.stations.find((p) => p.id === st.id)!.hit, t, C.barGood);
     const bob = (Math.floor(t * 4) % 2) * P * 2;
     drawSprite(ctx, itemSprite(st.item), x - 4, 6 - bob);
     if (Math.floor(t * 3) % 2) rect(ctx, x + 4, 6, P, P, '#ffffff'); // sparkle
@@ -442,14 +469,15 @@ function drawGuest(ctx: CanvasRenderingContext2D, g: Guest, t: number, talking: 
 
     if (g.status === 'waitingToOrder') {
       const b = (Math.floor(t * 3) % 2) * P * 2;
-      bevel(ctx, g.pos.x - 5, top - 11 - b, 10, 9, C.bubble);
-      drawPixelText(ctx, '!', g.pos.x, top - 9 - b, '#c03020');
+      bevel(ctx, g.pos.x - 6, top - 15 - b, 12, 14, C.bubble);
+      drawPixelText(ctx, '!', g.pos.x, top - 13 - b, '#c03020', 2);
     } else {
       const n = g.order.length;
-      const bw = n * 9 + 3;
+      // Order icons at double size so they read at a glance on small screens
+      const bw = n * 17 + 3;
       const bx = snap(g.pos.x - bw / 2);
-      bevel(ctx, bx, top - 13, bw, 12, C.bubble);
-      g.order.forEach((id, i) => drawSprite(ctx, itemSprite(id), bx + 2 + i * 9, top - 11));
+      bevel(ctx, bx, top - 21, bw, 20, C.bubble);
+      g.order.forEach((id, i) => drawSprite(ctx, itemSprite(id), bx + 2 + i * 17, top - 19, false, 2));
     }
   }
 }
@@ -503,7 +531,7 @@ function drawLighting(ctx: CanvasRenderingContext2D, L: Layout, s: GameState, t:
   const outer = Math.hypot(L.width, L.height) * 0.55;
   const v = ctx.createRadialGradient(L.width / 2, L.height / 2, inner, L.width / 2, L.height / 2, outer);
   v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(8,2,0,0.45)');
+  v.addColorStop(1, 'rgba(8,2,0,0.22)');
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, L.width, L.height);
 }
@@ -561,6 +589,8 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, t: number, h
 
   if (hover) outlineRect(ctx, targetRect(L, hover), C.highlight);
   drawQueueMarkers(ctx, L, s);
+  const hint = tutorialHint(s);
+  if (hint?.target) drawArrow(ctx, targetRect(L, hint.target), t);
   for (const f of s.floaters) drawPixelText(ctx, f.text, f.x, f.y, f.color);
 
   if (s.phase === 'lastOrders') {

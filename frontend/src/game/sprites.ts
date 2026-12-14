@@ -88,9 +88,9 @@ function bake(rows: string[], palette: Palette): HTMLCanvasElement {
 }
 
 /** Sprites are baked at ART_SCALE; this draws one at its size in scene units. */
-export function drawSprite(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, flip = false) {
-  const w = img.width / ART_SCALE;
-  const h = img.height / ART_SCALE;
+export function drawSprite(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, flip = false, scale = 1) {
+  const w = (img.width / ART_SCALE) * scale;
+  const h = (img.height / ART_SCALE) * scale;
   if (!flip) {
     ctx.drawImage(img, x, y, w, h);
     return;
@@ -326,26 +326,38 @@ const GLYPHS: Record<string, string> = {
   '4': '101101111001001', '5': '111100111001111', '6': '111100111101111', '7': '111001001001001',
   '8': '111101111101111', '9': '111101111001111', '+': '000010111010000', '-': '000000111000000',
   g: '000111101111001', '!': '010010010000010', '?': '111001011000010', z: '000111011100111',
+  A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110',
+  E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101',
+  I: '111010010010111', J: '001001001101010', K: '101101110101101', L: '100100100100111',
+  M: '101111111101101', N: '110101101101101', O: '010101101101010', P: '110101110100100',
+  Q: '010101101110011', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+  U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101',
+  Y: '101101010010010', Z: '111001010100111', '.': '000000000000010', "'": '010010000000000',
 };
 
-export function drawPixelText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
-  const width = text.length * 4 - 1;
-  let cx = Math.round(x - width / 2);
-  const cy = Math.round(y);
+/**
+ * Draw text in the built-in 3x5 pixel font, centred on x. `size` is the size of
+ * one font pixel in scene units (0.5 is one art pixel, for small labels).
+ */
+export function drawPixelText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, size = 1) {
+  const width = (text.length * 4 - 1) * size;
+  let cx = Math.round((x - width / 2) * ART_SCALE) / ART_SCALE;
+  const cy = Math.round(y * ART_SCALE) / ART_SCALE;
   for (const ch of text) {
     const g = GLYPHS[ch];
     if (g) {
       for (let i = 0; i < 15; i++) {
         if (g[i] === '1') {
-          const px = cx + (i % 3);
-          const py = cy + Math.floor(i / 3);
+          const px = cx + (i % 3) * size;
+          const py = cy + Math.floor(i / 3) * size;
+          const shadowOffset = Math.max(size, 1 / ART_SCALE);
           ctx.fillStyle = '#140c10';
-          ctx.fillRect(px + 1, py + 1, 1, 1);
+          ctx.fillRect(px + shadowOffset, py + shadowOffset, size, size);
           ctx.fillStyle = color;
-          ctx.fillRect(px, py, 1, 1);
+          ctx.fillRect(px, py, size, size);
         }
       }
     }
-    cx += 4;
+    cx += 4 * size;
   }
 }
